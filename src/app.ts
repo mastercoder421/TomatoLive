@@ -21,6 +21,7 @@ import { createTrackingRouter } from './modules/tracking/router.js';
 import type { SupportService } from './modules/support/service.js';
 import { createAdminDelayReasonsRouter, createSupportRouter } from './modules/support/router.js';
 import { createEvalRouter } from './modules/eval/router.js';
+import { createDevMockPaymentRouter } from './modules/eval/dev-mock-payment-router.js';
 import type { DbPool } from './modules/common/db.js';
 import { systemClock, type Clock } from './modules/common/clock.js';
 
@@ -37,6 +38,7 @@ export interface CreateAppDeps {
   supportService?: SupportService;
   evalMode?: boolean;
   evalPool?: DbPool;
+  webhookSecret?: string;
   corsOrigins?: string[];
   clock?: Clock;
 }
@@ -135,6 +137,18 @@ export function createApp(deps: CreateAppDeps): Express {
         jwtSecret: deps.jwtSecret,
         clock: deps.clock ?? systemClock,
         tokenExpiresIn: '24h',
+      }),
+    );
+  }
+  if (deps.evalMode && deps.ordersService && deps.paymentsService && deps.webhookSecret) {
+    app.use(
+      '/api/dev',
+      requireAuth,
+      createDevMockPaymentRouter({
+        ordersService: deps.ordersService,
+        paymentsService: deps.paymentsService,
+        webhookSecret: deps.webhookSecret,
+        clock: deps.clock ?? systemClock,
       }),
     );
   }

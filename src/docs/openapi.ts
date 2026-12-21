@@ -409,6 +409,31 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/dev/mock-payment': {
+      post: {
+        summary: 'Dev-only signed mock payment trigger (mounted only when EVAL_MODE=true)',
+        description:
+          'Builds a payment.succeeded payload for the order total, signs it with WEBHOOK_SECRET, and invokes the exact same webhook verification service.',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['order_id'],
+                properties: { order_id: { type: 'string', format: 'uuid' } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Payment verified and processed via webhook service' },
+          '403': { description: 'Only owning customer or admin' },
+          '404': { description: 'Order not found or EVAL_MODE=false' },
+        },
+      },
+    },
     '/api/payments/webhook': {
       post: {
         summary: 'Signed payment webhook',
