@@ -9,10 +9,14 @@ import {
   type NormalizedCreateOrderInput,
 } from './schemas.js';
 import { evaluateTransition } from './transitions.js';
+import type { Logger } from 'pino';
 import type { OrderItem, OrderRecord, OrderStatus } from './types.js';
 
 export interface OrderServiceOptions {
   requirePaymentForAccept: boolean;
+  /** Optional post-commit hook invoked when an order transitions to READY (enqueues dispatch). */
+  onOrderReady?: (orderId: string) => Promise<void>;
+  logger?: Logger;
 }
 
 export class OrderService {
@@ -153,6 +157,19 @@ export class OrderService {
         'Order status changed concurrently; retry with the latest status',
         { order_id: orderId, expected_status: existing.status, requested_status: targetStatus },
       );
+    }
+
+    // Never run dispatch inside the HTTP transaction. Enqueue after commit; the
+    // dispatch-reconciler recovers if enqueue transiently fails.
+    if (updated.status === 'READY' && this.options.onOrderReady) {
+      try {
+        await this.options.onOrderReady(updated.id);
+      } catch (err) {
+        this.options.logger?.error(
+          { err, orderId: updated.id },
+          'Failed to enqueue dispatch-order after READY transition; reconciler will retry',
+        );
+      }
     }
 
     return updated;

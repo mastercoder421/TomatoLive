@@ -282,6 +282,81 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/riders/{id}/location': {
+      post: {
+        summary: 'Ingest rider GPS ping (buffered, flushed ~1s)',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string', format: 'uuid' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['lat', 'lng'],
+                properties: {
+                  lat: { type: 'number', minimum: -90, maximum: 90 },
+                  lng: { type: 'number', minimum: -180, maximum: 180 },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '202': { description: 'Ping buffered' },
+          '403': { description: 'Riders may only update their own location' },
+        },
+      },
+    },
+    '/api/riders/{id}/offers': {
+      get: {
+        summary: 'List active unexpired PENDING offers for a rider',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string', format: 'uuid' } }],
+        responses: {
+          '200': {
+            description: 'Active offers',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    offers: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          offer_id: { type: 'string', format: 'uuid' },
+                          order_id: { type: 'string', format: 'uuid' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/api/riders/{id}/offers/{offerId}/accept': {
+      post: {
+        summary: 'Accept a dispatch offer (locked, guarded single tx)',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { in: 'path', name: 'id', required: true, schema: { type: 'string', format: 'uuid' } },
+          { in: 'path', name: 'offerId', required: true, schema: { type: 'string', format: 'uuid' } },
+        ],
+        responses: {
+          '200': { description: 'Offer accepted (or idempotent repeat)' },
+          '403': { description: 'Offer belongs to a different rider' },
+          '409': {
+            description: 'OFFER_EXPIRED, ORDER_ALREADY_ASSIGNED, or RIDER_AT_CAPACITY',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
+          },
+        },
+      },
+    },
     '/api/payments/webhook': {
       post: {
         summary: 'Signed payment webhook',

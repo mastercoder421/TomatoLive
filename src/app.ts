@@ -13,6 +13,8 @@ import type { PaymentService } from './modules/payments/service.js';
 import { createPaymentsWebhookRouter } from './modules/payments/router.js';
 import type { LocationBuffer } from './modules/riders/location-buffer.js';
 import { createRidersRouter } from './modules/riders/router.js';
+import type { DispatchService } from './modules/dispatch/service.js';
+import { createRiderOffersRouter } from './modules/dispatch/router.js';
 
 export interface CreateAppDeps {
   logger: Logger;
@@ -22,6 +24,7 @@ export interface CreateAppDeps {
   ordersService?: OrderService;
   paymentsService?: PaymentService;
   locationBuffer?: LocationBuffer;
+  dispatchService?: DispatchService;
 }
 
 export function createApp(deps: CreateAppDeps): Express {
@@ -73,6 +76,9 @@ export function createApp(deps: CreateAppDeps): Express {
   }
   if (deps.locationBuffer) {
     app.use('/api/riders', requireAuth, createRidersRouter(deps.locationBuffer));
+  }
+  if (deps.dispatchService) {
+    app.use('/api/riders', requireAuth, createRiderOffersRouter(deps.dispatchService));
   }
 
   app.use(notFoundHandler);

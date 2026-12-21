@@ -11,6 +11,7 @@ import { PgOrdersRepository } from './modules/orders/repository.js';
 import { OrderService } from './modules/orders/service.js';
 import { PgPaymentsRepository } from './modules/payments/repository.js';
 import { PaymentService } from './modules/payments/service.js';
+import { createWorker } from './worker.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -28,6 +29,18 @@ async function main(): Promise<void> {
     logger,
   });
 
+  // Start worker (pg-boss on direct Neon URL, offline sweeper, ~1s location buffer, reconciler).
+  const worker = createWorker({
+    pool,
+    databaseUrlDirect: config.databaseUrlDirect,
+    logger,
+    clock: systemClock,
+    dispatchRadiusKm: config.DISPATCH_RADIUS_KM,
+    dispatchRadiusMaxKm: config.DISPATCH_RADIUS_MAX_KM,
+    pgBossPollIntervalSeconds: config.PGBOSS_POLL_INTERVAL_SECONDS,
+  });
+  await worker.start();
+
   const authService = new AuthService(new PgAuthRepository(pool), {
     jwtSecret: config.JWT_SECRET,
     jwtExpiresIn: config.JWT_EXPIRES_IN,
@@ -35,6 +48,14 @@ async function main(): Promise<void> {
 
   const ordersService = new OrderService(new PgOrdersRepository(pool), {
     requirePaymentForAccept: config.REQUIRE_PAYMENT_FOR_ACCEPT,
+    logger,
+    onOrderReady: async (orderId) => {
+      await worker.scheduler.enqueueDispatchOrder({
+        orderId,
+        attempt: 1,
+        excludedRiderIds: [],
+      });
+    },
   });
 
   const paymentsService = new PaymentService(new PgPaymentsRepository(pool), {
@@ -57,6 +78,8 @@ async function main(): Promise<void> {
     authService,
     ordersService,
     paymentsService,
+    locationBuffer: worker.locationBuffer,
+    dispatchService: worker.dispatchService,
   });
 
   const server = http.createServer(app);
@@ -81,8 +104,12 @@ async function main(): Promise<void> {
       if (closeErr) {
         logger.error({ err: closeErr }, 'Error closing HTTP server');
       }
-      void pool
-        .end()
+      void worker
+        .stop()
+        .catch((workerErr: unknown) => {
+          logger.error({ err: workerErr }, 'Error stopping worker');
+        })
+        .then(() => pool.end())
         .then(() => {
           logger.info('Database pool closed; exit clean');
           process.exit(closeErr ? 1 : 0);
