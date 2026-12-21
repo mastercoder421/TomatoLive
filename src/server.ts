@@ -111,6 +111,7 @@ async function main(): Promise<void> {
     supportService,
     evalMode: config.EVAL_MODE,
     evalPool: pool,
+    corsOrigins: config.corsOrigins,
     clock: systemClock,
   });
 

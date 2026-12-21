@@ -45,10 +45,12 @@ const configSchema = z.object({
 
   GEMINI_API_KEY: z.string().optional(),
   EVAL_MODE: envBoolean(false),
+  CORS_ORIGINS: z.string().default('http://localhost:3001'),
 });
 
 export type AppConfig = z.infer<typeof configSchema> & {
   readonly databaseUrlDirect: string;
+  readonly corsOrigins: string[];
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -66,9 +68,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
 
+  const corsOrigins = parsed.data.CORS_ORIGINS.split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+
   return {
     ...parsed.data,
     // Fall back to DATABASE_URL when a separate direct Neon URL is not set (e.g. local Docker).
     databaseUrlDirect: parsed.data.DATABASE_URL_DIRECT ?? parsed.data.DATABASE_URL,
+    corsOrigins: corsOrigins.length > 0 ? corsOrigins : ['http://localhost:3001'],
   };
 }

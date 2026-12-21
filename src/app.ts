@@ -1,3 +1,4 @@
+import cors from 'cors';
 import express, { type Express } from 'express';
 import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
@@ -36,12 +37,30 @@ export interface CreateAppDeps {
   supportService?: SupportService;
   evalMode?: boolean;
   evalPool?: DbPool;
+  corsOrigins?: string[];
   clock?: Clock;
 }
 
 export function createApp(deps: CreateAppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+
+  const allowedOrigins = new Set(deps.corsOrigins ?? ['http://localhost:3001']);
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        // Non-browser clients (curl, webhooks, server-to-server) send no Origin header.
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'Last-Event-ID'],
+      credentials: false,
+    }),
+  );
 
   app.use(
     pinoHttp({
