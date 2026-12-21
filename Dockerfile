@@ -17,7 +17,7 @@ RUN npm ci --omit=dev
 
 COPY --from=build /app/dist ./dist
 COPY migrations ./migrations
-COPY scripts ./scripts
 
 EXPOSE 3000
-CMD ["node", "dist/server.js"]
+# Run pending SQL migrations using compiled dist/migrate.js (no tsx needed in prod) before starting.
+CMD ["sh", "-c", "node dist/migrate.js && node dist/server.js"]
