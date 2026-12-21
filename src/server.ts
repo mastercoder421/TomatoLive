@@ -11,6 +11,8 @@ import { PgOrdersRepository } from './modules/orders/repository.js';
 import { OrderService } from './modules/orders/service.js';
 import { PgPaymentsRepository } from './modules/payments/repository.js';
 import { PaymentService } from './modules/payments/service.js';
+import { InProcessTrackingBus } from './modules/tracking/bus.js';
+import { PgTrackingRepository, TrackingService } from './modules/tracking/service.js';
 import { createWorker } from './worker.js';
 
 async function main(): Promise<void> {
@@ -29,6 +31,11 @@ async function main(): Promise<void> {
     logger,
   });
 
+  const trackingBus = new InProcessTrackingBus();
+  const trackingService = new TrackingService(new PgTrackingRepository(pool), trackingBus, {
+    clock: systemClock,
+  });
+
   // Start worker (pg-boss on direct Neon URL, offline sweeper, ~1s location buffer, reconciler).
   const worker = createWorker({
     pool,
@@ -38,6 +45,11 @@ async function main(): Promise<void> {
     dispatchRadiusKm: config.DISPATCH_RADIUS_KM,
     dispatchRadiusMaxKm: config.DISPATCH_RADIUS_MAX_KM,
     pgBossPollIntervalSeconds: config.PGBOSS_POLL_INTERVAL_SECONDS,
+    onLocationsFlushed: (pings) => {
+      void trackingService.handleLocationsFlushed(pings).catch((err: unknown) => {
+        logger.error({ err }, 'Failed to emit tracking updates for flushed locations');
+      });
+    },
   });
   await worker.start();
 
@@ -49,6 +61,9 @@ async function main(): Promise<void> {
   const ordersService = new OrderService(new PgOrdersRepository(pool), {
     requirePaymentForAccept: config.REQUIRE_PAYMENT_FOR_ACCEPT,
     logger,
+    onStatusChanged: (orderId, fromStatus, toStatus, actorRole) => {
+      trackingService.emitStatusChanged(orderId, fromStatus, toStatus, actorRole);
+    },
     onOrderReady: async (orderId) => {
       await worker.scheduler.enqueueDispatchOrder({
         orderId,
@@ -62,6 +77,9 @@ async function main(): Promise<void> {
     webhookSecret: config.WEBHOOK_SECRET,
     replayWindowSeconds: config.WEBHOOK_REPLAY_WINDOW_SECONDS,
     clock: systemClock,
+    onOrderAccepted: (orderId) => {
+      trackingService.emitStatusChanged(orderId, 'PLACED', 'ACCEPTED', 'system');
+    },
   });
 
   const app = createApp({
@@ -80,6 +98,8 @@ async function main(): Promise<void> {
     paymentsService,
     locationBuffer: worker.locationBuffer,
     dispatchService: worker.dispatchService,
+    trackingService,
+    clock: systemClock,
   });
 
   const server = http.createServer(app);

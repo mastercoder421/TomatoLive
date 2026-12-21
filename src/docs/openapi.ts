@@ -282,6 +282,23 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/orders/{id}/track': {
+      get: {
+        summary: 'Server-Sent Events live tracking stream',
+        security: [{ bearerAuth: [] }, { queryToken: [] }],
+        parameters: [
+          { in: 'path', name: 'id', required: true, schema: { type: 'string', format: 'uuid' } },
+          { in: 'query', name: 'token', required: false, schema: { type: 'string' } },
+          { in: 'header', name: 'Last-Event-ID', required: false, schema: { type: 'string' } },
+        ],
+        responses: {
+          '200': {
+            description: 'text/event-stream emitting snapshot, status_changed, rider_location, eta_updated',
+          },
+          '403': { description: 'Only owning customer or admin' },
+        },
+      },
+    },
     '/api/riders/{id}/location': {
       post: {
         summary: 'Ingest rider GPS ping (buffered, flushed ~1s)',

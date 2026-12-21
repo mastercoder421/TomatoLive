@@ -16,6 +16,13 @@ export interface OrderServiceOptions {
   requirePaymentForAccept: boolean;
   /** Optional post-commit hook invoked when an order transitions to READY (enqueues dispatch). */
   onOrderReady?: (orderId: string) => Promise<void>;
+  /** Optional post-commit hook invoked on every status transition (emits SSE status_changed). */
+  onStatusChanged?: (
+    orderId: string,
+    fromStatus: OrderStatus,
+    toStatus: OrderStatus,
+    actorRole: string,
+  ) => void;
   logger?: Logger;
 }
 
@@ -157,6 +164,10 @@ export class OrderService {
         'Order status changed concurrently; retry with the latest status',
         { order_id: orderId, expected_status: existing.status, requested_status: targetStatus },
       );
+    }
+
+    if (this.options.onStatusChanged) {
+      this.options.onStatusChanged(updated.id, existing.status, updated.status, actor.role);
     }
 
     // Never run dispatch inside the HTTP transaction. Enqueue after commit; the

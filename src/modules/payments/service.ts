@@ -8,6 +8,7 @@ export interface PaymentServiceOptions {
   webhookSecret: string;
   replayWindowSeconds: number;
   clock: Clock;
+  onOrderAccepted?: (orderId: string) => void;
 }
 
 export class PaymentService {
@@ -69,6 +70,9 @@ export class PaymentService {
           },
         );
       case 'succeeded':
+        if (outcome.status === 'ACCEPTED' && this.options.onOrderAccepted) {
+          this.options.onOrderAccepted(outcome.orderId);
+        }
         return {
           duplicate: false,
           order_id: outcome.orderId,

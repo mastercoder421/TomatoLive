@@ -15,6 +15,9 @@ import type { LocationBuffer } from './modules/riders/location-buffer.js';
 import { createRidersRouter } from './modules/riders/router.js';
 import type { DispatchService } from './modules/dispatch/service.js';
 import { createRiderOffersRouter } from './modules/dispatch/router.js';
+import type { TrackingService } from './modules/tracking/service.js';
+import { createTrackingRouter } from './modules/tracking/router.js';
+import { systemClock, type Clock } from './modules/common/clock.js';
 
 export interface CreateAppDeps {
   logger: Logger;
@@ -25,6 +28,8 @@ export interface CreateAppDeps {
   paymentsService?: PaymentService;
   locationBuffer?: LocationBuffer;
   dispatchService?: DispatchService;
+  trackingService?: TrackingService;
+  clock?: Clock;
 }
 
 export function createApp(deps: CreateAppDeps): Express {
@@ -69,6 +74,18 @@ export function createApp(deps: CreateAppDeps): Express {
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api/auth', createAuthRouter(deps.authService));
+
+  // Mount SSE /track with ?token=<jwt> support before general /api/orders routes.
+  if (deps.trackingService) {
+    const requireSseAuth = createRequireAuth(deps.jwtSecret, { allowQueryToken: true });
+    app.use(
+      '/api/orders',
+      requireSseAuth,
+      createTrackingRouter(deps.trackingService, {
+        clock: deps.clock ?? systemClock,
+      }),
+    );
+  }
 
   const requireAuth = createRequireAuth(deps.jwtSecret);
   if (deps.ordersService) {
