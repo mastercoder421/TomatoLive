@@ -1,0 +1,86 @@
+import http from 'node:http';
+import { createApp } from './app.js';
+import { loadConfig } from './modules/common/config.js';
+import { createDbPool, waitForDatabase } from './modules/common/db.js';
+import { createLogger } from './modules/common/logger.js';
+import { PgAuthRepository } from './modules/auth/repository.js';
+import { AuthService } from './modules/auth/service.js';
+
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const logger = createLogger(config.LOG_LEVEL);
+
+  const pool = createDbPool({
+    connectionString: config.DATABASE_URL,
+    max: config.PG_POOL_MAX,
+    logger,
+  });
+
+  await waitForDatabase(pool, {
+    maxRetries: config.PG_CONNECT_MAX_RETRIES,
+    baseDelayMs: config.PG_CONNECT_RETRY_BASE_MS,
+    logger,
+  });
+
+  const authService = new AuthService(new PgAuthRepository(pool), {
+    jwtSecret: config.JWT_SECRET,
+    jwtExpiresIn: config.JWT_EXPIRES_IN,
+  });
+
+  const app = createApp({
+    logger,
+    jwtSecret: config.JWT_SECRET,
+    checkDb: async () => {
+      try {
+        await pool.query('SELECT 1');
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    authService,
+  });
+
+  const server = http.createServer(app);
+
+  server.listen(config.PORT, () => {
+    logger.info({ port: config.PORT, env: config.NODE_ENV }, 'Tomato Live API listening');
+  });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, 'Shutting down gracefully');
+
+    const forceTimer = setTimeout(() => {
+      logger.error('Graceful shutdown timed out; forcing exit');
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
+
+    server.close((closeErr) => {
+      if (closeErr) {
+        logger.error({ err: closeErr }, 'Error closing HTTP server');
+      }
+      void pool
+        .end()
+        .then(() => {
+          logger.info('Database pool closed; exit clean');
+          process.exit(closeErr ? 1 : 0);
+        })
+        .catch((dbErr: unknown) => {
+          logger.error({ err: dbErr }, 'Error closing database pool');
+          process.exit(1);
+        });
+    });
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((err: unknown) => {
+  console.error('Fatal startup error:', err);
+  process.exit(1);
+});
