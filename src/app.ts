@@ -11,6 +11,8 @@ import type { OrderService } from './modules/orders/service.js';
 import { createOrdersRouter } from './modules/orders/router.js';
 import type { PaymentService } from './modules/payments/service.js';
 import { createPaymentsWebhookRouter } from './modules/payments/router.js';
+import type { LocationBuffer } from './modules/riders/location-buffer.js';
+import { createRidersRouter } from './modules/riders/router.js';
 
 export interface CreateAppDeps {
   logger: Logger;
@@ -19,6 +21,7 @@ export interface CreateAppDeps {
   authService: AuthService;
   ordersService?: OrderService;
   paymentsService?: PaymentService;
+  locationBuffer?: LocationBuffer;
 }
 
 export function createApp(deps: CreateAppDeps): Express {
@@ -67,6 +70,9 @@ export function createApp(deps: CreateAppDeps): Express {
   const requireAuth = createRequireAuth(deps.jwtSecret);
   if (deps.ordersService) {
     app.use('/api/orders', requireAuth, createOrdersRouter(deps.ordersService));
+  }
+  if (deps.locationBuffer) {
+    app.use('/api/riders', requireAuth, createRidersRouter(deps.locationBuffer));
   }
 
   app.use(notFoundHandler);
