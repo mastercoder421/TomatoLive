@@ -6,12 +6,16 @@ import { openApiSpec } from './docs/openapi.js';
 import { createErrorHandler, notFoundHandler } from './modules/common/errors.js';
 import type { AuthService } from './modules/auth/service.js';
 import { createAuthRouter } from './modules/auth/router.js';
+import { createRequireAuth } from './modules/auth/middleware.js';
+import type { OrderService } from './modules/orders/service.js';
+import { createOrdersRouter } from './modules/orders/router.js';
 
 export interface CreateAppDeps {
   logger: Logger;
   jwtSecret: string;
   checkDb: () => Promise<boolean>;
   authService: AuthService;
+  ordersService?: OrderService;
 }
 
 export function createApp(deps: CreateAppDeps): Express {
@@ -51,6 +55,11 @@ export function createApp(deps: CreateAppDeps): Express {
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api/auth', createAuthRouter(deps.authService));
+
+  const requireAuth = createRequireAuth(deps.jwtSecret);
+  if (deps.ordersService) {
+    app.use('/api/orders', requireAuth, createOrdersRouter(deps.ordersService));
+  }
 
   app.use(notFoundHandler);
   app.use(createErrorHandler(deps.logger));

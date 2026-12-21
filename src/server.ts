@@ -5,6 +5,8 @@ import { createDbPool, waitForDatabase } from './modules/common/db.js';
 import { createLogger } from './modules/common/logger.js';
 import { PgAuthRepository } from './modules/auth/repository.js';
 import { AuthService } from './modules/auth/service.js';
+import { PgOrdersRepository } from './modules/orders/repository.js';
+import { OrderService } from './modules/orders/service.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -27,6 +29,10 @@ async function main(): Promise<void> {
     jwtExpiresIn: config.JWT_EXPIRES_IN,
   });
 
+  const ordersService = new OrderService(new PgOrdersRepository(pool), {
+    requirePaymentForAccept: config.REQUIRE_PAYMENT_FOR_ACCEPT,
+  });
+
   const app = createApp({
     logger,
     jwtSecret: config.JWT_SECRET,
@@ -39,6 +45,7 @@ async function main(): Promise<void> {
       }
     },
     authService,
+    ordersService,
   });
 
   const server = http.createServer(app);
