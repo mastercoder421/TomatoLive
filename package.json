@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "migrate": "tsx scripts/migrate.ts",
+    "migrate:test": "tsx scripts/migrate-test.ts",
     "seed:admin": "tsx scripts/seed-admin.ts",
     "mock:payment": "tsx scripts/mock-payment.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",

@@ -3,8 +3,9 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { systemClock } from '../../src/modules/common/clock.js';
-import { createDbPool, type DbPool } from '../../src/modules/common/db.js';
+import { createDbPool, waitForDatabase, type DbPool } from '../../src/modules/common/db.js';
 import { createLogger } from '../../src/modules/common/logger.js';
+import { runPendingMigrations } from '../../src/modules/common/migrations.js';
 import { signAccessToken } from '../../src/modules/auth/jwt.js';
 import { PgAuthRepository } from '../../src/modules/auth/repository.js';
 import { AuthService } from '../../src/modules/auth/service.js';
@@ -30,6 +31,8 @@ describe('payments integration (real Postgres)', () => {
     const testDbUrl = resolveTestDatabaseUrl();
     const logger = createLogger('silent');
     pool = createDbPool({ connectionString: testDbUrl, max: 10, logger });
+    await waitForDatabase(pool, { maxRetries: 6, baseDelayMs: 500, logger });
+    await runPendingMigrations(pool, logger);
     const cRes = await pool.query<{ id: string }>(
       `INSERT INTO users (role, name, email) VALUES ('customer', 'Pay Customer', $1) RETURNING id`,
       [`pay-cust-${crypto.randomUUID()}@test.local`],
