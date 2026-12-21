@@ -17,6 +17,8 @@ import type { DispatchService } from './modules/dispatch/service.js';
 import { createRiderOffersRouter } from './modules/dispatch/router.js';
 import type { TrackingService } from './modules/tracking/service.js';
 import { createTrackingRouter } from './modules/tracking/router.js';
+import type { SupportService } from './modules/support/service.js';
+import { createAdminDelayReasonsRouter, createSupportRouter } from './modules/support/router.js';
 import { systemClock, type Clock } from './modules/common/clock.js';
 
 export interface CreateAppDeps {
@@ -29,6 +31,7 @@ export interface CreateAppDeps {
   locationBuffer?: LocationBuffer;
   dispatchService?: DispatchService;
   trackingService?: TrackingService;
+  supportService?: SupportService;
   clock?: Clock;
 }
 
@@ -96,6 +99,10 @@ export function createApp(deps: CreateAppDeps): Express {
   }
   if (deps.dispatchService) {
     app.use('/api/riders', requireAuth, createRiderOffersRouter(deps.dispatchService));
+  }
+  if (deps.supportService) {
+    app.use('/api/support', requireAuth, createSupportRouter(deps.supportService));
+    app.use('/api/admin', requireAuth, createAdminDelayReasonsRouter(deps.supportService));
   }
 
   app.use(notFoundHandler);

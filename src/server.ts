@@ -13,6 +13,9 @@ import { PgPaymentsRepository } from './modules/payments/repository.js';
 import { PaymentService } from './modules/payments/service.js';
 import { InProcessTrackingBus } from './modules/tracking/bus.js';
 import { PgTrackingRepository, TrackingService } from './modules/tracking/service.js';
+import { GeminiLlmClient } from './modules/support/llm.js';
+import { SupportService } from './modules/support/service.js';
+import { PgSupportRepository } from './modules/support/tools.js';
 import { createWorker } from './worker.js';
 
 async function main(): Promise<void> {
@@ -82,6 +85,11 @@ async function main(): Promise<void> {
     },
   });
 
+  const supportService = new SupportService(new PgSupportRepository(pool), {
+    llmClient: config.GEMINI_API_KEY ? new GeminiLlmClient(config.GEMINI_API_KEY) : null,
+    clock: systemClock,
+  });
+
   const app = createApp({
     logger,
     jwtSecret: config.JWT_SECRET,
@@ -99,6 +107,7 @@ async function main(): Promise<void> {
     locationBuffer: worker.locationBuffer,
     dispatchService: worker.dispatchService,
     trackingService,
+    supportService,
     clock: systemClock,
   });
 

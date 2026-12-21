@@ -374,6 +374,41 @@ export const openApiSpec = {
         },
       },
     },
+    '/api/support/ask': {
+      post: {
+        summary: 'Ask AI support grounded in order tools (falls back deterministically)',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['question'],
+                properties: {
+                  order_id: { type: 'string', format: 'uuid' },
+                  question: { type: 'string' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Grounded answer with fallback flag and tool data' },
+          '403': { description: 'Customer requested an order they do not own' },
+        },
+      },
+    },
+    '/api/admin/delay-reasons': {
+      get: {
+        summary: 'Admin-only rule-based delay classifications with optional LLM explanation',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': { description: 'Classified orders' },
+          '403': { description: 'Admin role required' },
+        },
+      },
+    },
     '/api/payments/webhook': {
       post: {
         summary: 'Signed payment webhook',
