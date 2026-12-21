@@ -88,3 +88,31 @@ Interactive OpenAPI docs are served at `http://localhost:3000/docs` (raw spec at
 docker compose up -d
 # Point DATABASE_URL, DATABASE_URL_DIRECT, and a separate TEST_DATABASE_URL DB to localhost:5432
 ```
+
+---
+
+## Design Notes (Interview Walkthrough)
+
+### How Double Assignment Is Prevented
+Dispatch uses defense in depth inside PostgreSQL — no Redis locks and no cached counters:
+1. **One active offer per order (DB backstop):** A partial unique index `uq_offers_one_pending_per_order` on `offers(order_id) WHERE status = 'PENDING'` makes it physically impossible for two dispatch jobs to hold live offers for the same order.
+2. **One rider locked at a time during dispatch:** Each candidate rider row is locked with `FOR UPDATE SKIP LOCKED` before computing load (`active assigned orders + unexpired PENDING offers`). Two parallel dispatches never overbook the same rider, and workers never stall waiting on another worker's rider.
+3. **4-step accept transaction:**
+   1. `SELECT offer FOR UPDATE` — ensures it is still `PENDING` and not expired (same rider repeating gets idempotent `200`).
+   2. `SELECT rider FOR UPDATE` — checks live active order count is below `capacity`.
+   3. Guarded `UPDATE orders SET rider_id = $rider WHERE id = $order AND status = 'READY' AND rider_id IS NULL` — if 0 rows change, someone else already got the order (`409 ORDER_ALREADY_ASSIGNED`).
+   4. Mark the offer `ACCEPTED` and cancel any sibling offers.
+4. **Derived capacity (zero drift):** Rider load is always computed from live `orders` and unexpired `offers` rows. Marking an order `DELIVERED` frees capacity automatically without maintaining a separate counter that could fall out of sync.
+
+### What Happens on a Late Accept (After Timeout)
+- Every offer has a hard `expires_at` timestamp (30s TTL) and a delayed `pg-boss` `offer-timeout` job scheduled for that moment.
+- If a rider accepts after `expires_at` (even if the timeout job has not fired yet), the accept transaction sees `status = 'EXPIRED'` or `expires_at <= now()` and immediately returns **`409 OFFER_EXPIRED` with zero database mutations**.
+- The `offer-timeout` job owns moving the order on: it locks the offer, marks it `EXPIRED`, records `OFFER_EXPIRED` in `order_events`, and re-enqueues `dispatch-order` excluding that rider.
+- Expired offers are also immediately hidden from `GET /api/riders/:id/offers` and excluded from rider load counts via `expires_at > now()`.
+
+### How Location Writes Scale
+- **Coalesced in-memory buffer:** `POST /api/riders/:id/location` does **not** write a row per GPS ping. Pings overwrite a `Map<riderId, latestPing>` in memory, so if a rider pings multiple times in a second only the latest position is kept.
+- **~1s batched update:** Every ~1 second the buffer flushes as a single `UPDATE riders ... FROM unnest(...)` query — one round-trip for the entire fleet.
+- **One hot row per rider + partial GIST index:** The `riders` table stays small (one row per rider), and `idx_riders_location_online_gist` only indexes `ONLINE` riders so nearest-rider KNN queries (`ST_DWithin` + `location <-> point`) stay fast.
+- **Downsampled breadcrumbs:** Historical positions are written to `rider_location_history` at most once per rider per 30 seconds in a single batched `INSERT`.
+- **What changes at 50k orders/day:** Partition `rider_location_history` by day/month with automatic retention drop, and move hot rider location state (and the shared SSE pub/sub bus) to Redis (`GEOADD` / `GEOSEARCH`) while keeping PostgreSQL as the source of truth for orders, payments, and assignments.
