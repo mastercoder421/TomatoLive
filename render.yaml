@@ -17,16 +17,14 @@ services:
         sync: false
       - key: DATABASE_URL_DIRECT
         sync: false
-      - key: PG_POOL_MAX
-        value: 8
-      - key: PG_CONNECT_MAX_RETRIES
-        value: 10
-      - key: PG_CONNECT_RETRY_BASE_MS
-        value: 500
       - key: JWT_SECRET
-        generateValue: true
+        sync: false
       - key: JWT_EXPIRES_IN
         value: 24h
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: WEBHOOK_SECRET
         sync: false
       - key: WEBHOOK_REPLAY_WINDOW_SECONDS
@@ -41,7 +39,15 @@ services:
         value: 10
       - key: PGBOSS_POLL_INTERVAL_SECONDS
         value: 1
+      - key: PG_POOL_MAX
+        value: 8
+      - key: PG_CONNECT_MAX_RETRIES
+        value: 10
+      - key: PG_CONNECT_RETRY_BASE_MS
+        value: 500
       - key: GEMINI_API_KEY
         sync: false
       - key: EVAL_MODE
-        value: "false"
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
