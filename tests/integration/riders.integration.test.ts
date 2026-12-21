@@ -53,18 +53,22 @@ describe('riders integration (real Postgres + PostGIS)', () => {
       historyMinIntervalMs: 30_000,
     });
 
-    // Near rider (~200m from 12.9716, 77.5946)
-    buffer.enqueue(nearId, 12.973, 77.595);
-    // Far rider (~4km away)
-    buffer.enqueue(farId, 13.005, 77.595);
-    // Stale rider (~100m away)
-    buffer.enqueue(staleId, 12.972, 77.5946);
+    // Isolated coordinates far from other parallel integration suites.
+    const centerLat = 16.25;
+    const centerLng = 81.25;
+
+    // Near rider (~150m away)
+    buffer.enqueue(nearId, centerLat + 0.0014, centerLng + 0.0004);
+    // Far rider (~3.7km away)
+    buffer.enqueue(farId, centerLat + 0.033, centerLng + 0.0004);
+    // Stale rider (~50m away)
+    buffer.enqueue(staleId, centerLat + 0.0004, centerLng);
     await buffer.flush();
 
     // Another ping for nearId within 10s must NOT add a second history row.
     clock.advanceMs(10_000);
-    buffer.enqueue(nearId, 12.9725, 77.595);
-    buffer.enqueue(farId, 13.004, 77.595);
+    buffer.enqueue(nearId, centerLat + 0.0009, centerLng + 0.0004);
+    buffer.enqueue(farId, centerLat + 0.032, centerLng + 0.0004);
     await buffer.flush();
 
     const histCount = await pool.query<{ count: string }>(
@@ -80,7 +84,7 @@ describe('riders integration (real Postgres + PostGIS)', () => {
     expect(swept).not.toContain(nearId);
     expect(swept).not.toContain(farId);
 
-    const nearest = await repo.findNearestOnlineRiders(12.9716, 77.5946, 5_000, 10);
+    const nearest = await repo.findNearestOnlineRiders(centerLat, centerLng, 5_000, 10);
     const nearestIds = nearest.map((r) => r.id);
     expect(nearestIds).toContain(nearId);
     expect(nearestIds).toContain(farId);
@@ -88,9 +92,9 @@ describe('riders integration (real Postgres + PostGIS)', () => {
     expect(nearestIds.indexOf(nearId)).toBeLessThan(nearestIds.indexOf(farId));
 
     // A fresh ping brings staleId back ONLINE immediately.
-    buffer.enqueue(staleId, 12.972, 77.5946);
+    buffer.enqueue(staleId, centerLat + 0.0004, centerLng);
     await buffer.flush();
-    const backOnline = await repo.findNearestOnlineRiders(12.9716, 77.5946, 1_000, 10);
+    const backOnline = await repo.findNearestOnlineRiders(centerLat, centerLng, 1_000, 10);
     expect(backOnline.map((r) => r.id)).toContain(staleId);
   });
 });
