@@ -9,6 +9,8 @@ import { createAuthRouter } from './modules/auth/router.js';
 import { createRequireAuth } from './modules/auth/middleware.js';
 import type { OrderService } from './modules/orders/service.js';
 import { createOrdersRouter } from './modules/orders/router.js';
+import type { PaymentService } from './modules/payments/service.js';
+import { createPaymentsWebhookRouter } from './modules/payments/router.js';
 
 export interface CreateAppDeps {
   logger: Logger;
@@ -16,6 +18,7 @@ export interface CreateAppDeps {
   checkDb: () => Promise<boolean>;
   authService: AuthService;
   ordersService?: OrderService;
+  paymentsService?: PaymentService;
 }
 
 export function createApp(deps: CreateAppDeps): Express {
@@ -51,6 +54,11 @@ export function createApp(deps: CreateAppDeps): Express {
     res.status(200).json(openApiSpec);
   });
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+
+  // IMPORTANT: Mount payment webhook BEFORE express.json() so HMAC verifies raw wire bytes.
+  if (deps.paymentsService) {
+    app.use('/api/payments', createPaymentsWebhookRouter(deps.paymentsService));
+  }
 
   app.use(express.json({ limit: '1mb' }));
 

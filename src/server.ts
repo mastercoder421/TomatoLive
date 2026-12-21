@@ -1,12 +1,15 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { loadConfig } from './modules/common/config.js';
+import { systemClock } from './modules/common/clock.js';
 import { createDbPool, waitForDatabase } from './modules/common/db.js';
 import { createLogger } from './modules/common/logger.js';
 import { PgAuthRepository } from './modules/auth/repository.js';
 import { AuthService } from './modules/auth/service.js';
 import { PgOrdersRepository } from './modules/orders/repository.js';
 import { OrderService } from './modules/orders/service.js';
+import { PgPaymentsRepository } from './modules/payments/repository.js';
+import { PaymentService } from './modules/payments/service.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -33,6 +36,12 @@ async function main(): Promise<void> {
     requirePaymentForAccept: config.REQUIRE_PAYMENT_FOR_ACCEPT,
   });
 
+  const paymentsService = new PaymentService(new PgPaymentsRepository(pool), {
+    webhookSecret: config.WEBHOOK_SECRET,
+    replayWindowSeconds: config.WEBHOOK_REPLAY_WINDOW_SECONDS,
+    clock: systemClock,
+  });
+
   const app = createApp({
     logger,
     jwtSecret: config.JWT_SECRET,
@@ -46,6 +55,7 @@ async function main(): Promise<void> {
     },
     authService,
     ordersService,
+    paymentsService,
   });
 
   const server = http.createServer(app);
