@@ -19,6 +19,8 @@ import type { TrackingService } from './modules/tracking/service.js';
 import { createTrackingRouter } from './modules/tracking/router.js';
 import type { SupportService } from './modules/support/service.js';
 import { createAdminDelayReasonsRouter, createSupportRouter } from './modules/support/router.js';
+import { createEvalRouter } from './modules/eval/router.js';
+import type { DbPool } from './modules/common/db.js';
 import { systemClock, type Clock } from './modules/common/clock.js';
 
 export interface CreateAppDeps {
@@ -32,6 +34,8 @@ export interface CreateAppDeps {
   dispatchService?: DispatchService;
   trackingService?: TrackingService;
   supportService?: SupportService;
+  evalMode?: boolean;
+  evalPool?: DbPool;
   clock?: Clock;
 }
 
@@ -103,6 +107,17 @@ export function createApp(deps: CreateAppDeps): Express {
   if (deps.supportService) {
     app.use('/api/support', requireAuth, createSupportRouter(deps.supportService));
     app.use('/api/admin', requireAuth, createAdminDelayReasonsRouter(deps.supportService));
+  }
+  if (deps.evalMode && deps.evalPool) {
+    app.use(
+      '/api/eval',
+      createEvalRouter({
+        pool: deps.evalPool,
+        jwtSecret: deps.jwtSecret,
+        clock: deps.clock ?? systemClock,
+        tokenExpiresIn: '24h',
+      }),
+    );
   }
 
   app.use(notFoundHandler);

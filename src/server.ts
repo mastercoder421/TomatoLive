@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     clock: systemClock,
     dispatchRadiusKm: config.DISPATCH_RADIUS_KM,
     dispatchRadiusMaxKm: config.DISPATCH_RADIUS_MAX_KM,
+    dispatchWorkerConcurrency: config.DISPATCH_WORKER_CONCURRENCY,
     pgBossPollIntervalSeconds: config.PGBOSS_POLL_INTERVAL_SECONDS,
     onLocationsFlushed: (pings) => {
       void trackingService.handleLocationsFlushed(pings).catch((err: unknown) => {
@@ -108,6 +109,8 @@ async function main(): Promise<void> {
     dispatchService: worker.dispatchService,
     trackingService,
     supportService,
+    evalMode: config.EVAL_MODE,
+    evalPool: pool,
     clock: systemClock,
   });
 
