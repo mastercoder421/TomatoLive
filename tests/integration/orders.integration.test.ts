@@ -10,10 +10,9 @@ import { AuthService } from '../../src/modules/auth/service.js';
 import { PgOrdersRepository } from '../../src/modules/orders/repository.js';
 import { OrderService } from '../../src/modules/orders/service.js';
 
-const TEST_DB_URL = process.env['TEST_DATABASE_URL'];
-const describeDb = TEST_DB_URL ? describe : describe.skip;
+import { resolveTestDatabaseUrl } from '../../src/modules/common/test-db-guard.js';
 
-describeDb('orders integration (real Postgres)', () => {
+describe('orders integration (real Postgres)', () => {
   const jwtSecret = 'integration-test-jwt-secret-123456';
   let pool: DbPool;
   let customerId: string;
@@ -22,8 +21,9 @@ describeDb('orders integration (real Postgres)', () => {
   let app: ReturnType<typeof createApp>;
 
   beforeAll(async () => {
+    const testDbUrl = resolveTestDatabaseUrl();
     const logger = createLogger('silent');
-    pool = createDbPool({ connectionString: TEST_DB_URL!, max: 10, logger });
+    pool = createDbPool({ connectionString: testDbUrl, max: 10, logger });
     const cRes = await pool.query<{ id: string }>(
       `INSERT INTO users (role, name, email) VALUES ('customer', 'Int Customer', $1) RETURNING id`,
       [`cust-${crypto.randomUUID()}@test.local`],
