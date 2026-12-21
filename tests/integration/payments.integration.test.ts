@@ -74,6 +74,14 @@ describe('payments integration (real Postgres)', () => {
 
   afterAll(async () => {
     if (pool) {
+      await pool.query(
+        'DELETE FROM processed_events WHERE order_id IN (SELECT id FROM orders WHERE customer_id = $1 OR restaurant_id = $2)',
+        [customerId, restaurantId],
+      );
+      await pool.query(
+        'DELETE FROM orders WHERE customer_id = $1 OR restaurant_id = $2',
+        [customerId, restaurantId],
+      );
       await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
         [customerId, restaurantId],
       ]);
