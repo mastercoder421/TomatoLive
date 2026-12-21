@@ -102,7 +102,7 @@ export interface WorkerRuntime {
 export function createWorker(deps: CreateWorkerDeps): WorkerRuntime {
   const boss = new PgBoss({
     connectionString: deps.databaseUrlDirect,
-    max: 2,
+    max: 3,
     ssl: resolveBossSsl(deps.databaseUrlDirect),
   });
 
@@ -144,18 +144,16 @@ export function createWorker(deps: CreateWorkerDeps): WorkerRuntime {
     await boss.createQueue(QUEUE_OFFER_TIMEOUT);
 
     const pollSeconds = deps.pgBossPollIntervalSeconds;
-    const dispatchConcurrency = deps.dispatchWorkerConcurrency ?? 4;
+    const dispatchConcurrency = deps.dispatchWorkerConcurrency ?? 10;
 
-    // Register multiple concurrent workers so 300 orders over 2 minutes dispatch in parallel
-    // instead of blocking serially behind one Neon round-trip at a time.
+    // Register concurrent workers so 300 orders over 2 minutes dispatch well within SLA
+    // instead of queuing serially behind Neon WAN round-trips.
     for (let i = 0; i < dispatchConcurrency; i += 1) {
       await boss.work<DispatchOrderPayload>(
         QUEUE_DISPATCH_ORDER,
-        { pollingIntervalSeconds: pollSeconds, batchSize: 1 },
+        { pollingIntervalSeconds: pollSeconds, batchSize: 2 },
         async (jobs) => {
-          for (const job of jobs) {
-            await dispatchService.dispatchOrder(job.data);
-          }
+          await Promise.all(jobs.map((job) => dispatchService.dispatchOrder(job.data)));
         },
       );
     }

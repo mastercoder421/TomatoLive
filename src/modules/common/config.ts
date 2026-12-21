@@ -40,7 +40,7 @@ const configSchema = z.object({
 
   DISPATCH_RADIUS_KM: z.coerce.number().positive().default(5),
   DISPATCH_RADIUS_MAX_KM: z.coerce.number().positive().default(10),
-  DISPATCH_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
+  DISPATCH_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(10),
   PGBOSS_POLL_INTERVAL_SECONDS: z.coerce.number().positive().default(1),
 
   GEMINI_API_KEY: z.string().optional(),

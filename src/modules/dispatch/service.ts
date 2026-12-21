@@ -57,26 +57,38 @@ export class DispatchService {
     let outcome: DispatchOutcome;
     try {
       outcome = await withTransaction(this.pool, async (client) => {
-        const orderRes = await client.query<{
+        // Single round-trip CTE: load order + restaurant coords, expire any stale pending offer
+        // (so uq_offers_one_pending_per_order never blocks), and check for an unexpired pending offer.
+        const stateRes = await client.query<{
           id: string;
           status: string;
           rider_id: string | null;
           rest_lat: number;
           rest_lng: number;
+          has_active_offer: boolean;
         }>(
-          `SELECT
+          `WITH expired AS (
+             UPDATE offers
+             SET status = 'EXPIRED', responded_at = $2
+             WHERE order_id = $1 AND status = 'PENDING' AND expires_at <= $2
+           )
+           SELECT
              o.id,
              o.status,
              o.rider_id,
              ST_Y(r.location::geometry) AS rest_lat,
-             ST_X(r.location::geometry) AS rest_lng
+             ST_X(r.location::geometry) AS rest_lng,
+             EXISTS (
+               SELECT 1 FROM offers f
+               WHERE f.order_id = o.id AND f.status = 'PENDING' AND f.expires_at > $2
+             ) AS has_active_offer
            FROM orders o
            JOIN restaurants r ON r.id = o.restaurant_id
            WHERE o.id = $1`,
-          [payload.orderId],
+          [payload.orderId, nowIso],
         );
 
-        const order = orderRes.rows[0];
+        const order = stateRes.rows[0];
         if (!order) {
           return { kind: 'not_dispatchable', reason: 'order_not_found' } satisfies DispatchOutcome;
         }
@@ -86,23 +98,7 @@ export class DispatchService {
             reason: `status=${order.status},rider_id=${order.rider_id ?? 'null'}`,
           } satisfies DispatchOutcome;
         }
-
-        // Clean up any stale PENDING offer whose expires_at already passed so it never
-        // blocks the partial unique index (uq_offers_one_pending_per_order).
-        await client.query(
-          `UPDATE offers
-           SET status = 'EXPIRED', responded_at = $2
-           WHERE order_id = $1 AND status = 'PENDING' AND expires_at <= $2`,
-          [order.id, nowIso],
-        );
-
-        const activeOfferRes = await client.query<{ id: string }>(
-          `SELECT id FROM offers
-           WHERE order_id = $1 AND status = 'PENDING' AND expires_at > $2
-           LIMIT 1`,
-          [order.id, nowIso],
-        );
-        if (activeOfferRes.rows.length > 0) {
+        if (order.has_active_offer) {
           return { kind: 'already_pending' } satisfies DispatchOutcome;
         }
 
