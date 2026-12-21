@@ -109,7 +109,8 @@ export class DispatchService {
         const excluded = payload.excludedRiderIds;
 
         for (const radiusMeters of radiiMeters) {
-          // Fetch ordered candidate IDs without locking the entire neighborhood at once.
+          // Single-query candidate selection that pre-filters likely-available riders
+          // so we avoid wasted round-trips locking full riders under high load.
           const candidateRes = await client.query<{ id: string; distance_meters: number }>(
             `SELECT
                r.id,
@@ -132,66 +133,72 @@ export class DispatchService {
                    AND o.rider_id = r.id
                    AND o.status IN ('PENDING', 'EXPIRED', 'ACCEPTED')
                )
+               AND (
+                 (SELECT COUNT(*)::int FROM orders ord
+                  WHERE ord.rider_id = r.id AND ord.status IN ('READY', 'PICKED_UP'))
+                 + (SELECT COUNT(*)::int FROM offers off
+                    WHERE off.rider_id = r.id AND off.status = 'PENDING' AND off.expires_at > $6)
+               ) < r.capacity
              ORDER BY r.location <-> ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography ASC
-             LIMIT 25`,
-            [order.rest_lng, order.rest_lat, radiusMeters, excluded, order.id],
+             LIMIT 10`,
+            [order.rest_lng, order.rest_lat, radiusMeters, excluded, order.id, nowIso],
           );
 
           for (const candidate of candidateRes.rows) {
-            // Lock ONE candidate rider row; SKIP LOCKED prevents dispatch workers from stalling.
-            const lockRes = await client.query<{ id: string; capacity: number }>(
-              `SELECT id, capacity
-               FROM riders
-               WHERE id = $1 AND status = 'ONLINE'
-               FOR UPDATE SKIP LOCKED`,
-              [candidate.id],
-            );
-            const lockedRider = lockRes.rows[0];
-            if (!lockedRider) {
-              continue;
-            }
-
-            // Live load is derived under the rider row lock — no cached counter to drift.
-            // Expired offers never count toward load even before the timeout job runs.
-            const loadRes = await client.query<{
-              active_orders: number;
-              pending_offers: number;
+            // Single round-trip: lock ONE rider row (SKIP LOCKED) and verify live load under the lock.
+            const lockRes = await client.query<{
+              id: string;
+              capacity: number;
+              live_load: number;
             }>(
               `SELECT
-                 (SELECT COUNT(*)::int FROM orders
-                  WHERE rider_id = $1 AND status IN ('READY', 'PICKED_UP')) AS active_orders,
-                 (SELECT COUNT(*)::int FROM offers
-                  WHERE rider_id = $1 AND status = 'PENDING' AND expires_at > $2) AS pending_offers`,
-              [lockedRider.id, nowIso],
+                 r.id,
+                 r.capacity,
+                 (
+                   (SELECT COUNT(*)::int FROM orders
+                    WHERE rider_id = r.id AND status IN ('READY', 'PICKED_UP'))
+                   + (SELECT COUNT(*)::int FROM offers
+                      WHERE rider_id = r.id AND status = 'PENDING' AND expires_at > $2)
+                 ) AS live_load
+               FROM riders r
+               WHERE r.id = $1 AND r.status = 'ONLINE'
+               FOR UPDATE OF r SKIP LOCKED`,
+              [candidate.id, nowIso],
             );
-            const counts = loadRes.rows[0]!;
-            const load = Number(counts.active_orders) + Number(counts.pending_offers);
-            if (load >= lockedRider.capacity) {
+            const lockedRider = lockRes.rows[0];
+            if (!lockedRider || Number(lockedRider.live_load) >= lockedRider.capacity) {
               continue;
             }
 
             const expiresAt = new Date(now.getTime() + this.offerTtlMs);
-            const insertOfferRes = await client.query<{ id: string }>(
-              `INSERT INTO offers (order_id, rider_id, status, distance_meters, expires_at)
-               VALUES ($1, $2, 'PENDING', $3, $4)
-               RETURNING id`,
-              [order.id, lockedRider.id, Number(candidate.distance_meters), expiresAt.toISOString()],
-            );
-            const offerId = insertOfferRes.rows[0]!.id;
-
-            await client.query(
-              `INSERT INTO order_events (order_id, type, from_status, to_status, actor_id, actor_role, metadata)
-               VALUES ($1, 'OFFER_CREATED', 'READY', 'READY', 'worker', 'system', $2::jsonb)`,
+            // Writable CTE inserts the offer and audit event in ONE database round-trip.
+            const insertRes = await client.query<{ offer_id: string }>(
+              `WITH inserted AS (
+                 INSERT INTO offers (order_id, rider_id, status, distance_meters, expires_at)
+                 VALUES ($1, $2, 'PENDING', $3, $4)
+                 RETURNING id
+               ),
+               audit AS (
+                 INSERT INTO order_events (order_id, type, from_status, to_status, actor_id, actor_role, metadata)
+                 SELECT $1, 'OFFER_CREATED', 'READY', 'READY', 'worker', 'system',
+                        jsonb_build_object(
+                          'offer_id', inserted.id,
+                          'rider_id', $2::text,
+                          'distance_meters', $5::int,
+                          'expires_at', $4::text
+                        )
+                 FROM inserted
+               )
+               SELECT id AS offer_id FROM inserted`,
               [
                 order.id,
-                JSON.stringify({
-                  offer_id: offerId,
-                  rider_id: lockedRider.id,
-                  distance_meters: Math.round(Number(candidate.distance_meters)),
-                  expires_at: expiresAt.toISOString(),
-                }),
+                lockedRider.id,
+                Number(candidate.distance_meters),
+                expiresAt.toISOString(),
+                Math.round(Number(candidate.distance_meters)),
               ],
             );
+            const offerId = insertRes.rows[0]!.offer_id;
 
             return {
               kind: 'offered',

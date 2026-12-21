@@ -74,6 +74,7 @@ export interface CreateWorkerDeps {
   clock: Clock;
   dispatchRadiusKm: number;
   dispatchRadiusMaxKm: number;
+  dispatchWorkerConcurrency?: number;
   pgBossPollIntervalSeconds: number;
   offerTtlSeconds?: number;
   offlineSweeperIntervalMs?: number;
@@ -143,26 +144,33 @@ export function createWorker(deps: CreateWorkerDeps): WorkerRuntime {
     await boss.createQueue(QUEUE_OFFER_TIMEOUT);
 
     const pollSeconds = deps.pgBossPollIntervalSeconds;
+    const dispatchConcurrency = deps.dispatchWorkerConcurrency ?? 4;
 
-    await boss.work<DispatchOrderPayload>(
-      QUEUE_DISPATCH_ORDER,
-      { pollingIntervalSeconds: pollSeconds, batchSize: 1 },
-      async (jobs) => {
-        for (const job of jobs) {
-          await dispatchService.dispatchOrder(job.data);
-        }
-      },
-    );
+    // Register multiple concurrent workers so 300 orders over 2 minutes dispatch in parallel
+    // instead of blocking serially behind one Neon round-trip at a time.
+    for (let i = 0; i < dispatchConcurrency; i += 1) {
+      await boss.work<DispatchOrderPayload>(
+        QUEUE_DISPATCH_ORDER,
+        { pollingIntervalSeconds: pollSeconds, batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            await dispatchService.dispatchOrder(job.data);
+          }
+        },
+      );
+    }
 
-    await boss.work<OfferTimeoutPayload>(
-      QUEUE_OFFER_TIMEOUT,
-      { pollingIntervalSeconds: pollSeconds, batchSize: 1 },
-      async (jobs) => {
-        for (const job of jobs) {
-          await dispatchService.handleOfferTimeout(job.data);
-        }
-      },
-    );
+    for (let i = 0; i < 2; i += 1) {
+      await boss.work<OfferTimeoutPayload>(
+        QUEUE_OFFER_TIMEOUT,
+        { pollingIntervalSeconds: pollSeconds, batchSize: 1 },
+        async (jobs) => {
+          for (const job of jobs) {
+            await dispatchService.handleOfferTimeout(job.data);
+          }
+        },
+      );
+    }
 
     locationBuffer.start();
 
