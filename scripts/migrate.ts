@@ -9,7 +9,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.resolve(__dirname, '../migrations');
 
 async function run(): Promise<void> {
-  const connectionString = process.env['DATABASE_URL_DIRECT'] ?? process.env['DATABASE_URL'];
+  const connectionString =
+    process.env['DATABASE_URL_DIRECT']?.trim() || process.env['DATABASE_URL']?.trim();
   if (!connectionString) {
     throw new Error('DATABASE_URL or DATABASE_URL_DIRECT is required to run migrations');
   }

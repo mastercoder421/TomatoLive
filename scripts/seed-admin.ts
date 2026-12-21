@@ -4,7 +4,8 @@ import { createDbPool, waitForDatabase } from '../src/modules/common/db.js';
 import { createLogger } from '../src/modules/common/logger.js';
 
 async function run(): Promise<void> {
-  const connectionString = process.env['DATABASE_URL_DIRECT'] ?? process.env['DATABASE_URL'];
+  const connectionString =
+    process.env['DATABASE_URL_DIRECT']?.trim() || process.env['DATABASE_URL']?.trim();
   const email = process.env['ADMIN_EMAIL']?.trim().toLowerCase();
   const password = process.env['ADMIN_PASSWORD'];
 
