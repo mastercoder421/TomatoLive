@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import 'leaflet/dist/leaflet.css';
+
+body {
+  @apply bg-slate-950 text-slate-100 antialiased;
+}
+
+/* Smooth visual motion for the live rider marker as GPS updates arrive */
+.tomato-rider-marker {
+  transition: transform 0.9s linear;
+}
